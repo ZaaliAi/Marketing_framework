@@ -102,8 +102,10 @@ export default function MarketingFrameworkPage() {
   useEffect(() => {
     if (user) {
       loadUserData();
+    } else if (!authLoading) {
+      setIsDataLoading(false);
     }
-  }, [user, loadUserData]);
+  }, [user, authLoading, loadUserData]);
 
   const saveUserData = async (data: Partial<UserData>) => {
     if (!user) return;
@@ -300,7 +302,7 @@ export default function MarketingFrameworkPage() {
             </CardHeader>
             <CardContent className="space-y-4">
               {isDataLoading ? (
-                Array.from({ length: 3 }).map((_, i) => (
+                Array.from({ length: 7 }).map((_, i) => (
                   <div key={i} className="flex items-center gap-4">
                     <Skeleton className="h-8 w-24" />
                     <Skeleton className="h-10 flex-1" />
@@ -389,7 +391,7 @@ export default function MarketingFrameworkPage() {
                 )}
               </CardHeader>
               <CardContent>
-                {isGenerating || isDataLoading ? (
+                {isGenerating || (isDataLoading && !plan) ? (
                   <div className="space-y-4">
                     {Array.from({ length: 7 }).map((_, i) => (
                       <div key={i} className="space-y-2 rounded-lg border p-4">
