@@ -31,6 +31,11 @@ export default function RootLayout({
         />
       </head>
       <body className="font-body antialiased">
+        <nav className="w-full bg-primary text-primary-foreground p-4 text-center">
+          <a href="/post-types" className="hover:underline">
+            Explore Post Types
+          </a>
+        </nav>
         {children}
         <Toaster />
       </body>

@@ -9,9 +9,9 @@ import type {
   Strategy,
   Framework,
   ContentPlan,
-  DayOfWeek,
+  PostLabel,
 } from "@/lib/types";
-import { DAYS_OF_WEEK, POST_TYPES } from "@/lib/types";
+import { POST_LABELS, POST_TYPES } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -31,8 +31,8 @@ const defaultStrategy: Strategy = {
   keyTalkingPoints: "",
 };
 
-const defaultFramework: Framework = DAYS_OF_WEEK.reduce((acc, day) => {
-  acc[day] = { type: "none", subType: "none" };
+const defaultFramework: Framework = POST_LABELS.reduce((acc, label) => {
+  acc[label] = { type: "none", subType: "none" };
   return acc;
 }, {} as Framework);
 
@@ -44,24 +44,24 @@ export default function App() {
   const [plan, setPlan] = useState<ContentPlan | null>(null);
 
   const [isGenerating, setIsGenerating] = useState(false);
-  const [regeneratingDay, setRegeneratingDay] = useState<DayOfWeek | null>(
+  const [regeneratingDay, setRegeneratingDay] = useState<PostLabel | null>(
     null
   );
   const [error, setError] = useState("");
   const [isCopied, setIsCopied] = useState(false);
 
   const handleSelectionChange = (
-    day: DayOfWeek,
+    label: PostLabel,
     field: "type" | "subType",
     value: string
   ) => {
     setFramework((prev) => {
       const newSelections = { ...prev };
-      const daySelection = { ...newSelections[day], [field]: value };
+      const daySelection = { ...newSelections[label], [field]: value };
       if (field === "type") {
         daySelection.subType = "none";
       }
-      newSelections[day] = daySelection;
+      newSelections[label] = daySelection;
       return newSelections;
     });
   };
@@ -85,16 +85,17 @@ export default function App() {
     setPlan(null);
 
     const input = {
-      weeklyTheme: strategy.weeklyTheme,
-      keyTalkingPoints: strategy.keyTalkingPoints,
+      weeklyTheme: String(strategy.weeklyTheme || ''), // Ensure it's a string
+      keyTalkingPoints: String(strategy.keyTalkingPoints || ''),
       dailyFramework: framework,
     };
+    console.log("Input sent from client to generatePlanAction:", input); // Add this line
 
     const result = await generatePlanAction(input);
 
     if (result.success && result.data) {
       setPlan(result.data as ContentPlan);
-    } else {
+    } else if (!result.success) {
       setError(result.error || "An unknown error occurred. Please try again.");
       toast({
         variant: "destructive",
@@ -105,14 +106,14 @@ export default function App() {
     setIsGenerating(false);
   };
 
-  const handleRegenerateDay = async (dayToRegen: DayOfWeek) => {
+  const handleRegenerateDay = async (labelToRegen: PostLabel) => {
     if (!plan) return;
-    setRegeneratingDay(dayToRegen);
+    setRegeneratingDay(labelToRegen);
     const result = await regenerateDayAction({
       weeklyTheme: strategy.weeklyTheme,
       keyTalkingPoints: strategy.keyTalkingPoints,
       dailyFramework: framework,
-      dayToRegenerate: dayToRegen,
+      labelToRegenerate: labelToRegen,
       currentPlan: plan,
     });
 
@@ -120,16 +121,16 @@ export default function App() {
       setPlan((currentPlan) => {
         if (!currentPlan) return null;
         const newPlan = currentPlan.map((p) =>
-          p.day === dayToRegen ? { ...p, prompt: result.data! } : p
+          p.label === labelToRegen ? { ...p, prompt: result.data! } : p
         );
         return newPlan;
       });
-    } else {
+    } else if (!result.success) {
       toast({
         variant: "destructive",
         title: "Error",
         description:
-          result.error || `Failed to regenerate content for ${dayToRegen}.`,
+          result.error || `Failed to regenerate content for ${labelToRegen}.`,
       });
     }
 
@@ -140,8 +141,8 @@ export default function App() {
     if (!plan || plan.length === 0) return;
 
     const fullPromptText =
-      "Here is your 7-day post plan:\n\n" +
-      plan.map((p) => `**${p.day}:**\n${p.prompt}`).join("\n\n");
+      "Here is your 7-post plan:\n\n" +
+      plan.map((p) => `**${p.label}:**\n${p.prompt}`).join("\n\n");
 
     navigator.clipboard.writeText(fullPromptText).then(
       () => {
@@ -201,7 +202,7 @@ export default function App() {
                   htmlFor="keyTalkingPoints"
                   className="block text-sm font-medium mb-1.5"
                 >
-                  Key Talking Points / Keywords
+                  Key Talking Points / Keywords - Optional
                 </label>
                 <Textarea
                   id="keyTalkingPoints"
@@ -227,17 +228,17 @@ export default function App() {
             </CardHeader>
             <CardContent>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-6">
-                {DAYS_OF_WEEK.map((day) => {
+                {POST_LABELS.map((label) => {
                   const selectedType = POST_TYPES.find(
-                    (p) => p.id === framework[day].type
+                    (p) => p.id === framework[label].type
                   );
                   return (
-                    <div key={day} className="space-y-3">
-                      <label className="block text-sm font-medium">{day}</label>
+                    <div key={label} className="space-y-3">
+                      <label className="block text-sm font-medium">{label}</label>
                       <Select
-                        value={framework[day].type}
+                        value={framework[label].type}
                         onValueChange={(value) =>
-                          handleSelectionChange(day, "type", value)
+                          handleSelectionChange(label, "type", value)
                         }
                       >
                         <SelectTrigger>
@@ -257,9 +258,9 @@ export default function App() {
                       </Select>
                       {selectedType?.subTypes && (
                         <Select
-                          value={framework[day].subType}
+                          value={framework[label].subType}
                           onValueChange={(value) =>
-                            handleSelectionChange(day, "subType", value)
+                            handleSelectionChange(label, "subType", value)
                           }
                         >
                           <SelectTrigger>
@@ -329,13 +330,13 @@ export default function App() {
                     <div className="space-y-4">
                       {plan.map((p) => (
                         <div
-                          key={p.day}
+                          key={p.label}
                           className="bg-muted/50 border rounded-lg p-4"
                         >
                           <div className="flex justify-between items-start">
-                            <h3 className="font-bold text-lg">{p.day}</h3>
+                            <h3 className="font-bold text-lg">{p.label}</h3>
                             <Button
-                              onClick={() => handleRegenerateDay(p.day)}
+                              onClick={() => handleRegenerateDay(p.label)}
                               disabled={!!regeneratingDay}
                               variant="ghost"
                               size="sm"
@@ -343,17 +344,17 @@ export default function App() {
                             >
                               <RefreshCw
                                 className={
-                                  regeneratingDay === p.day
+                                  regeneratingDay === p.label
                                     ? "animate-spin"
                                     : ""
                                 }
                               />
-                              {regeneratingDay === p.day
+                              {regeneratingDay === p.label
                                 ? "Regenerating..."
                                 : "Regenerate"}
                             </Button>
                           </div>
-                          {regeneratingDay === p.day ? (
+                          {regeneratingDay === p.label ? (
                             <div className="text-sm text-muted-foreground mt-2">
                               Getting a fresh idea...
                             </div>

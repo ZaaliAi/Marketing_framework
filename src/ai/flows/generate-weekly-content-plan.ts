@@ -9,7 +9,7 @@ import { POST_TYPES, type Framework, type DailyPlan } from '@/lib/types';
 
 
 const DailyPlanSchema = z.object({
-  day: z.string().describe("The day of the week, e.g., 'Monday'"),
+  label: z.string().describe("The label for the post, e.g., 'Post 1'"), // Changed from day
   prompt: z.string().describe("The detailed, specific, and creative post idea for the content writer AI."),
 });
 
@@ -20,7 +20,7 @@ const GenerateWeeklyContentPlanInputSchema = z.object({
   dailyFramework: z.record(z.string(), z.object({
     type: z.string(),
     subType: z.string(),
-  })).describe('A framework defining the content type and subtype for each day of the week.'),
+  })).describe('A framework defining the content type and subtype for each post.'), // Changed from each day of the week
 });
 export type GenerateWeeklyContentPlanInput = z.infer<typeof GenerateWeeklyContentPlanInputSchema>;
 
@@ -30,9 +30,9 @@ export type GenerateWeeklyContentPlanOutput = z.infer<typeof GenerateWeeklyConte
 
 
 function getFrameworkDetails(framework: Framework) {
-    return Object.entries(framework).map(([day, selection]) => {
+    return Object.entries(framework).map(([label, selection]) => {
         const postType = POST_TYPES.find(p => p.id === selection.type);
-        let detail = `- ${day}: ${postType?.name || 'Not Selected'}`;
+        let detail = `- ${label}: ${postType?.name || 'Not Selected'}`;
         if (selection.subType && selection.subType !== 'none' && postType?.subTypes) {
             const subType = postType.subTypes.find(st => st.id === selection.subType);
             if (subType) {
@@ -51,20 +51,15 @@ export async function generateWeeklyContentPlan(input: GenerateWeeklyContentPlan
     throw new Error("The AI returned an empty response. This might be due to a content safety filter or an issue with the prompt. Please try modifying your input.");
   }
 
-  try {
-    // The model sometimes returns a markdown block with JSON.
-    const cleanedJson = result.replace(/```json|```/g, '').trim();
-    return JSON.parse(cleanedJson);
-  } catch (e) {
-    console.error("Failed to parse AI response:", e, "Raw response was:", result);
-    throw new Error("The AI returned an invalid JSON response. Please try again.");
-  }
+  // Genkit automatically parses JSON when output schema is z.any() and AI returns valid JSON.
+  // No need for result.replace() or JSON.parse() here.
+  return result as GenerateWeeklyContentPlanOutput;
 }
 
 const generateWeeklyContentPlanPrompt = ai.definePrompt({
   name: 'generateWeeklyContentPlanPrompt',
   input: { schema: z.object({ ...GenerateWeeklyContentPlanInputSchema.shape, frameworkDetails: z.string() }) },
-  output: { schema: z.string() }, // Output raw string for manual parsing
+  output: { schema: z.any() }, // Output raw string for manual parsing
   prompt: `You are an expert marketing strategist AI. Your task is to generate creative and actionable social media post ideas.
 The user's AI content writer already knows their brand voice, tone, and business details, so DO NOT mention those.
 Focus exclusively on the *content* of the posts.
@@ -73,24 +68,24 @@ Focus exclusively on the *content* of the posts.
 - **Main Goal/Theme:** {{{weeklyTheme}}}
 - **Key Talking Points to Include:** {{{keyTalkingPoints}}}
 
-**User's 7-Day Marketing Framework:**
+**User's 7-Post Marketing Framework:**
 {{{frameworkDetails}}}
 
 **YOUR TASK:**
-Based on the strategy and framework above, generate a 7-day content plan.
-For each day, provide a detailed, specific, and creative prompt for the content writer AI.
+Based on the strategy and framework above, generate a 7-post content plan.
+For each post, provide a detailed, specific, and creative prompt for the content writer AI.
 
 **Output Format Requirement:**
-You MUST respond with a valid JSON array of objects. Each object in the array must represent a day and have two keys: "day" (string, e.g., "Monday") and "prompt" (string, the detailed post idea).
+You MUST respond with a valid JSON array of objects. Each object in the array must represent a post and have two keys: "label" (string, e.g., "Post 1") and "prompt" (string, the detailed post idea).
 
 Example JSON output format:
 [
   {
-    "day": "Monday",
+    "label": "Post 1",
     "prompt": "Create a 'This or That' Instagram story poll related to our industry. The options should be fun and subtly connected to our product's main benefit."
   },
   {
-    "day": "Tuesday",
+    "label": "Post 2",
     "prompt": "Write a short, impactful post sharing one of our core company values. Start with a relatable anecdote and connect it back to why we do what we do."
   }
 ]
@@ -102,7 +97,7 @@ const generateWeeklyContentPlanFlow = ai.defineFlow(
   {
     name: 'generateWeeklyContentPlanFlow',
     inputSchema: GenerateWeeklyContentPlanInputSchema,
-    outputSchema: z.string().nullable(),
+    outputSchema: z.any(),
   },
   async (input) => {
     const frameworkDetails = getFrameworkDetails(input.dailyFramework as Framework);

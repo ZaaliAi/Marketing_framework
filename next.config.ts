@@ -22,7 +22,7 @@ const nextConfig: NextConfig = {
     buildActivity: false,
   },
   experimental: {
-    allowedDevOrigins: ['*'],
+    // allowedDevOrigins: ['*'], // Removed this line
   },
 };
 

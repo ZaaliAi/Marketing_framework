@@ -14,12 +14,12 @@ const RegenerateDailyContentInputSchema = z.object({
   dailyFramework: z.record(z.string(), z.object({
     type: z.string(),
     subType: z.string(),
-  })).describe('A framework defining the content type and subtype for each day of the week.'),
-  dayToRegenerate: z.string().describe('The day of the week for which to regenerate content.'),
+  })).describe('A framework defining the content type and subtype for each post.'), // Changed from each day of the week
+  labelToRegenerate: z.string().describe('The label for the post for which to regenerate content.'), // Changed from dayToRegenerate
   currentPlan: z.array(z.object({
-    day: z.string(),
+    label: z.string(), // Changed from day
     prompt: z.string(),
-  })).describe("The current 7-day content plan.")
+  })).describe("The current 7-post content plan.") // Changed from 7-day
 });
 export type RegenerateDailyContentInput = z.infer<typeof RegenerateDailyContentInputSchema>;
 
@@ -28,9 +28,9 @@ export type RegenerateDailyContentOutput = z.infer<typeof RegenerateDailyContent
 
 
 function getFrameworkDetails(framework: Framework) {
-    return Object.entries(framework).map(([day, selection]) => {
+    return Object.entries(framework).map(([label, selection]) => {
         const postType = POST_TYPES.find(p => p.id === selection.type);
-        let detail = `- ${day}: ${postType?.name || 'Not Selected'}`;
+        let detail = `- ${label}: ${postType?.name || 'Not Selected'}`;
         if (selection.subType && selection.subType !== 'none' && postType?.subTypes) {
             const subType = postType.subTypes.find(st => st.id === selection.subType);
             if (subType) {
@@ -53,18 +53,18 @@ const regenerateDailyContentPrompt = ai.definePrompt({
   name: 'regenerateDailyContentPrompt',
   input: { schema: z.object({
     basePrompt: z.string(),
-    dayToRegenerate: z.string(),
-    otherDaysPlan: z.string(),
+    labelToRegenerate: z.string(), // Changed from dayToRegenerate
+    otherPostsPlan: z.string(), // Changed from otherDaysPlan
   })},
   output: { schema: z.string() },
   prompt: `{{{basePrompt}}}
 
 **REGENERATION TASK:**
-Your previous suggestion for **{{{dayToRegenerate}}}** was not ideal. Please generate a NEW, creative, and specific post idea just for **{{{dayToRegenerate}}}**.
-Make sure it aligns with the weekly theme and framework, and complements the plan for the other days:
-{{{otherDaysPlan}}}
+Your previous suggestion for **{{{labelToRegenerate}}}** was not ideal. Please generate a NEW, creative, and specific post idea just for **{{{labelToRegenerate}}}**. // Changed from dayToRegenerate
+Make sure it aligns with the weekly theme and framework, and complements the plan for the other posts:
+{{{otherPostsPlan}}}
 
-Provide ONLY the new post idea for {{{dayToRegenerate}}} as a single string.
+Provide ONLY the new post idea for {{{labelToRegenerate}}} as a single string.
 `
 });
 
@@ -74,7 +74,7 @@ const regenerateDailyContentFlow = ai.defineFlow(
     inputSchema: RegenerateDailyContentInputSchema,
     outputSchema: z.string().nullable(),
   },
-  async ({ weeklyTheme, keyTalkingPoints, dailyFramework, dayToRegenerate, currentPlan }) => {
+  async ({ weeklyTheme, keyTalkingPoints, dailyFramework, labelToRegenerate, currentPlan }) => {
     
     const frameworkDetails = getFrameworkDetails(dailyFramework as Framework);
     const basePrompt = `
@@ -86,19 +86,19 @@ Focus exclusively on the *content* of the posts.
 - **Main Goal/Theme:** ${weeklyTheme}
 - **Key Talking Points to Include:** ${keyTalkingPoints || 'None specified'}
 
-**User's 7-Day Marketing Framework:**
+**User's 7-Post Marketing Framework:**
 ${frameworkDetails}
 `;
 
-    const otherDaysPlan = currentPlan
-        .filter(p => p.day !== dayToRegenerate)
-        .map(p => `_On ${p.day}, the plan is:_ ${p.prompt}`)
+    const otherPostsPlan = currentPlan
+        .filter(p => p.label !== labelToRegenerate)
+        .map(p => `_On ${p.label}, the plan is:_ ${p.prompt}`)
         .join('\n');
 
     const { output } = await regenerateDailyContentPrompt({
         basePrompt,
-        dayToRegenerate,
-        otherDaysPlan,
+        labelToRegenerate,
+        otherPostsPlan,
     });
     return output;
   }
