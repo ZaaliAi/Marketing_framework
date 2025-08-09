@@ -1,14 +1,10 @@
 "use client";
 
 import React, { useState, useCallback, useEffect } from "react";
-import { useApp } from "@/providers/app-provider";
-import { doc, getDoc, setDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase";
 import { useToast } from "@/hooks/use-toast";
 import { generatePlanAction, regenerateDayAction } from "./actions";
 
 import type {
-  UserData,
   Strategy,
   Framework,
   ContentPlan,
@@ -82,65 +78,16 @@ const defaultFramework: Framework = DAYS_OF_WEEK.reduce((acc, day) => {
 }, {} as Framework);
 
 export default function App() {
-  const { user, loading: authLoading } = useApp();
   const { toast } = useToast();
 
   const [strategy, setStrategy] = useState<Strategy>(defaultStrategy);
   const [framework, setFramework] = useState<Framework>(defaultFramework);
   const [plan, setPlan] = useState<ContentPlan | null>(null);
 
-  const [isDataLoading, setIsDataLoading] = useState(true);
   const [isGenerating, setIsGenerating] = useState(false);
   const [regeneratingDay, setRegeneratingDay] = useState<DayOfWeek | null>(null);
   const [error, setError] = useState("");
   const [isCopied, setIsCopied] = useState(false);
-
-  const loadUserData = useCallback(async () => {
-    if (!user) return;
-    setIsDataLoading(true);
-    try {
-      const userDocRef = doc(db, "users", user.uid);
-      const docSnap = await getDoc(userDocRef);
-      if (docSnap.exists()) {
-        const data = docSnap.data() as UserData;
-        setStrategy(data.strategy || defaultStrategy);
-        setFramework(data.framework || defaultFramework);
-        setPlan(data.plan || null);
-      }
-    } catch (error) {
-      console.error("Error loading user data:", error);
-      toast({
-        variant: "destructive",
-        title: "Error",
-        description: "Could not load your saved data.",
-      });
-    } finally {
-      setIsDataLoading(false);
-    }
-  }, [user, toast]);
-
-  useEffect(() => {
-    if (user) {
-      loadUserData();
-    } else if (!authLoading) {
-      setIsDataLoading(false);
-    }
-  }, [user, authLoading, loadUserData]);
-
-  const saveUserData = async (data: Partial<UserData>) => {
-    if (!user) return;
-    try {
-      const userDocRef = doc(db, "users", user.uid);
-      await setDoc(userDocRef, data, { merge: true });
-    } catch (error) {
-      console.error("Error saving user data:", error);
-      toast({
-        variant: "destructive",
-        title: "Error",
-        description: "Could not save your data.",
-      });
-    }
-  };
 
   const handleSelectionChange = (
     day: DayOfWeek,
@@ -174,7 +121,6 @@ export default function App() {
     setError("");
     setIsGenerating(true);
     setPlan(null);
-    await saveUserData({ strategy, framework });
 
     const input = {
       weeklyTheme: strategy.weeklyTheme,
@@ -186,7 +132,6 @@ export default function App() {
 
     if (result.success && result.data) {
       setPlan(result.data as ContentPlan);
-      await saveUserData({ plan: result.data as ContentPlan });
     } else {
       setError(result.error || "An unknown error occurred. Please try again.");
     }
@@ -212,7 +157,11 @@ export default function App() {
         return newPlan;
       });
     } else {
-      setError(`Failed to regenerate the prompt for ${dayToRegen}.`);
+      toast({
+        variant: "destructive",
+        title: "Error",
+        description: `Failed to regenerate the prompt for ${dayToRegen}.`,
+      });
     }
 
     setRegeneratingDay(null);
@@ -232,18 +181,14 @@ export default function App() {
       },
       (err) => {
         console.error("Failed to copy text: ", err);
-        setError("Failed to copy text to clipboard.");
+        toast({
+          variant: "destructive",
+          title: "Error",
+          description: "Failed to copy text to clipboard.",
+        });
       }
     );
   };
-
-  if (authLoading) {
-    return (
-      <div className="flex h-screen w-full items-center justify-center bg-slate-50">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-600"></div>
-      </div>
-    );
-  }
 
   return (
     <div className="bg-slate-50 min-h-screen font-sans text-slate-800">
@@ -313,66 +258,59 @@ export default function App() {
               Step 2: Design Your Daily Content
             </h2>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-5">
-              {isDataLoading
-                ? Array.from({ length: 7 }).map((_, i) => (
-                    <div key={i} className="space-y-2">
-                      <div className="h-5 w-24 bg-slate-200 rounded animate-pulse" />
-                      <div className="h-12 w-full bg-slate-100 rounded-lg animate-pulse" />
-                    </div>
-                  ))
-                : DAYS_OF_WEEK.map((day) => {
-                    const selectedType = POST_TYPES.find(
-                      (p) => p.id === framework[day].type
-                    );
-                    return (
-                      <div key={day} className="space-y-2">
-                        <label className="block text-sm font-medium text-slate-700">
-                          {day}
-                        </label>
-                        <select
-                          id={day}
-                          value={framework[day].type}
-                          onChange={(e) =>
-                            handleSelectionChange(day, "type", e.target.value)
-                          }
-                          className="w-full p-3 bg-slate-100 border border-slate-200 rounded-lg shadow-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition"
+              {DAYS_OF_WEEK.map((day) => {
+                const selectedType = POST_TYPES.find(
+                  (p) => p.id === framework[day].type
+                );
+                return (
+                  <div key={day} className="space-y-2">
+                    <label className="block text-sm font-medium text-slate-700">
+                      {day}
+                    </label>
+                    <select
+                      id={day}
+                      value={framework[day].type}
+                      onChange={(e) =>
+                        handleSelectionChange(day, "type", e.target.value)
+                      }
+                      className="w-full p-3 bg-slate-100 border border-slate-200 rounded-lg shadow-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition"
+                    >
+                      {POST_TYPES.map((pt) => (
+                        <option
+                          key={pt.id}
+                          value={pt.id}
+                          disabled={pt.id === "none"}
                         >
-                          {POST_TYPES.map((pt) => (
-                            <option
-                              key={pt.id}
-                              value={pt.id}
-                              disabled={pt.id === "none"}
-                            >
-                              {pt.name}
-                            </option>
-                          ))}
-                        </select>
-                        {selectedType?.subTypes && (
-                          <select
-                            id={`${day}-subtype`}
-                            value={framework[day].subType}
-                            onChange={(e) =>
-                              handleSelectionChange(
-                                day,
-                                "subType",
-                                e.target.value
-                              )
-                            }
-                            className="w-full p-3 bg-slate-100 border border-slate-200 rounded-lg shadow-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition"
-                          >
-                            <option value="none">
-                              Select a specific angle...
-                            </option>
-                            {selectedType.subTypes.map((st) => (
-                              <option key={st.id} value={st.id}>
-                                {st.name}
-                              </option>
-                            ))}
-                          </select>
-                        )}
-                      </div>
-                    );
-                  })}
+                          {pt.name}
+                        </option>
+                      ))}
+                    </select>
+                    {selectedType?.subTypes && (
+                      <select
+                        id={`${day}-subtype`}
+                        value={framework[day].subType}
+                        onChange={(e) =>
+                          handleSelectionChange(
+                            day,
+                            "subType",
+                            e.target.value
+                          )
+                        }
+                        className="w-full p-3 bg-slate-100 border border-slate-200 rounded-lg shadow-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition"
+                      >
+                        <option value="none">
+                          Select a specific angle...
+                        </option>
+                        {selectedType.subTypes.map((st) => (
+                          <option key={st.id} value={st.id}>
+                            {st.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </div>
 
@@ -464,3 +402,5 @@ export default function App() {
     </div>
   );
 }
+
+    

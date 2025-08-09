@@ -1,7 +1,3 @@
-import type { SVGProps } from "react";
-
-export type Icon = (props: SVGProps<SVGSVGElement>) => JSX.Element;
-
 export interface SubType {
   id: string;
   name: string;
@@ -63,8 +59,4 @@ export interface DailyPlan {
 
 export type ContentPlan = DailyPlan[];
 
-export interface UserData {
-  strategy: Strategy;
-  framework: Framework;
-  plan?: ContentPlan | null;
-}
+    
