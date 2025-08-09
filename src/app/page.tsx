@@ -1,69 +1,87 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useCallback, useEffect } from "react";
 import { useApp } from "@/providers/app-provider";
 import { doc, getDoc, setDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { useToast } from "@/hooks/use-toast";
 import { generatePlanAction, regenerateDayAction } from "./actions";
+
 import type {
   UserData,
   Strategy,
   Framework,
   ContentPlan,
   DayOfWeek,
-  PostType,
-  SubType,
+  DailyPlan,
 } from "@/lib/types";
-import {
-  DAYS_OF_WEEK,
-  POST_TYPES,
-  SUB_TYPES,
-  ICONS,
-} from "@/lib/types";
+import { DAYS_OF_WEEK, POST_TYPES } from "@/lib/types";
 
-import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Skeleton } from "@/components/ui/skeleton";
-import {
-  Copy,
-  Loader2,
-  Megaphone,
-  RefreshCw,
-  Sparkles,
-} from "lucide-react";
+// --- Icon Components (using inline SVG) ---
+const CopyIcon = () => (
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    width="16"
+    height="16"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+  </svg>
+);
 
-const defaultFramework: Framework = DAYS_OF_WEEK.reduce((acc, day, i) => {
-  acc[day] = {
-    postType: POST_TYPES[i % POST_TYPES.length],
-    subType: SUB_TYPES[i % SUB_TYPES.length],
-  };
-  return acc;
-}, {} as Framework);
+const CheckIcon = () => (
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    width="16"
+    height="16"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="3"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <path d="M20 6 9 17l-5-5"></path>
+  </svg>
+);
 
+const RegenerateIcon = () => (
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    width="16"
+    height="16"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"></path>
+    <path d="M21 3v5h-5"></path>
+    <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"></path>
+    <path d="M3 21v-5h5"></path>
+  </svg>
+);
+
+// --- Main Application Component ---
 const defaultStrategy: Strategy = {
   weeklyTheme: "",
   keyTalkingPoints: "",
 };
 
-export default function MarketingFrameworkPage() {
+const defaultFramework: Framework = DAYS_OF_WEEK.reduce((acc, day) => {
+  acc[day] = { type: "none", subType: "none" };
+  return acc;
+}, {} as Framework);
+
+export default function App() {
   const { user, loading: authLoading } = useApp();
   const { toast } = useToast();
 
@@ -74,6 +92,8 @@ export default function MarketingFrameworkPage() {
   const [isDataLoading, setIsDataLoading] = useState(true);
   const [isGenerating, setIsGenerating] = useState(false);
   const [regeneratingDay, setRegeneratingDay] = useState<DayOfWeek | null>(null);
+  const [error, setError] = useState("");
+  const [isCopied, setIsCopied] = useState(false);
 
   const loadUserData = useCallback(async () => {
     if (!user) return;
@@ -122,33 +142,36 @@ export default function MarketingFrameworkPage() {
     }
   };
 
-  const handleStrategyChange = (
-    e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
+  const handleSelectionChange = (
+    day: DayOfWeek,
+    field: "type" | "subType",
+    value: string
   ) => {
-    const { name, value } = e.target;
-    setStrategy((prev) => ({ ...prev, [name]: value }));
+    setFramework((prev) => {
+      const newSelections = { ...prev };
+      newSelections[day] = { ...newSelections[day], [field]: value };
+      if (field === "type") {
+        newSelections[day].subType = "none";
+      }
+      return newSelections;
+    });
   };
 
-  const handleFrameworkChange = (
-    day: DayOfWeek,
-    field: "postType" | "subType",
-    value: PostType | SubType
-  ) => {
-    setFramework((prev) => ({
-      ...prev,
-      [day]: { ...prev[day], [field]: value },
-    }));
-  };
+  const isFrameworkComplete = useCallback(() => {
+    return (
+      strategy.weeklyTheme.trim() !== "" &&
+      Object.values(framework).every((selection) => selection.type !== "none")
+    );
+  }, [framework, strategy.weeklyTheme]);
 
   const handleGeneratePlan = async () => {
-    if (!strategy.weeklyTheme || !strategy.keyTalkingPoints) {
-      toast({
-        variant: "destructive",
-        title: "Missing Information",
-        description: "Please define your weekly theme and key talking points.",
-      });
+    if (!isFrameworkComplete()) {
+      setError(
+        "Please fill in the weekly theme and select a post type for every day."
+      );
       return;
     }
+    setError("");
     setIsGenerating(true);
     setPlan(null);
     await saveUserData({ strategy, framework });
@@ -164,307 +187,280 @@ export default function MarketingFrameworkPage() {
     if (result.success && result.data) {
       setPlan(result.data as ContentPlan);
       await saveUserData({ plan: result.data as ContentPlan });
-      toast({
-        title: "Success!",
-        description: "Your new content plan has been generated.",
-      });
     } else {
-      toast({
-        variant: "destructive",
-        title: "Generation Failed",
-        description:
-          result.error || "An unknown error occurred.",
-      });
+      setError(result.error || "An unknown error occurred. Please try again.");
     }
     setIsGenerating(false);
   };
 
-  const handleRegenerateDay = async (day: DayOfWeek) => {
+  const handleRegenerateDay = async (dayToRegen: DayOfWeek, index: number) => {
     if (!plan) return;
-    setRegeneratingDay(day);
-
-    const input = {
+    setRegeneratingDay(dayToRegen);
+    const result = await regenerateDayAction({
       weeklyTheme: strategy.weeklyTheme,
       keyTalkingPoints: strategy.keyTalkingPoints,
-      dayOfWeek: day,
-      postType: framework[day].postType,
-      postSubtype: framework[day].subType,
-      existingContent: plan[day].contentIdea,
-    };
-
-    const result = await regenerateDayAction(input);
+      dailyFramework: framework,
+      dayToRegenerate: dayToRegen,
+      currentPlan: plan,
+    });
 
     if (result.success && result.data) {
-      const newPlan = {
-        ...plan,
-        [day]: { contentIdea: result.data.regeneratedContent },
-      };
-      setPlan(newPlan);
-      await saveUserData({ plan: newPlan });
-      toast({
-        title: "Content Regenerated",
-        description: `New content for ${day} is ready.`,
+      setPlan((currentPlan) => {
+        if (!currentPlan) return null;
+        const newPlan = [...currentPlan];
+        newPlan[index] = { ...newPlan[index], prompt: result.data! };
+        return newPlan;
       });
     } else {
-      toast({
-        variant: "destructive",
-        title: "Regeneration Failed",
-        description:
-          result.error || "An unknown error occurred.",
-      });
+      setError(`Failed to regenerate the prompt for ${dayToRegen}.`);
     }
+
     setRegeneratingDay(null);
   };
 
-  const handleCopyPlan = () => {
-    if (!plan) return;
-    const planText = DAYS_OF_WEEK.map(
-      (day) =>
-        `## ${day}: ${framework[day].postType} - ${framework[day].subType}\n\n${plan[day].contentIdea}`
-    ).join("\n\n---\n\n");
+  const handleCopyToClipboard = () => {
+    if (!plan || plan.length === 0) return;
 
-    navigator.clipboard.writeText(planText);
-    toast({
-      title: "Copied to Clipboard!",
-      description: "Your 7-day content plan is ready to be pasted.",
-    });
+    const fullPromptText =
+      "Here is your 7-day post plan:\n\n" +
+      plan.map((p) => `**${p.day}:**\n${p.prompt}`).join("\n\n");
+
+    navigator.clipboard.writeText(fullPromptText).then(
+      () => {
+        setIsCopied(true);
+        setTimeout(() => setIsCopied(false), 2000);
+      },
+      (err) => {
+        console.error("Failed to copy text: ", err);
+        setError("Failed to copy text to clipboard.");
+      }
+    );
   };
 
   if (authLoading) {
     return (
-      <div className="flex h-screen w-full items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      <div className="flex h-screen w-full items-center justify-center bg-slate-50">
+        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-600"></div>
       </div>
     );
   }
 
   return (
-    <main className="container mx-auto px-4 py-8 md:py-12">
-      <header className="text-center mb-12">
-        <div className="inline-flex items-center gap-4 mb-4">
-          <Megaphone className="h-10 w-10 text-primary" />
-          <h1 className="font-headline text-4xl md:text-5xl font-bold tracking-tighter">
-            Marketing Framework
+    <div className="bg-slate-50 min-h-screen font-sans text-slate-800">
+      <div className="container mx-auto p-4 sm:p-6 md:p-8 max-w-4xl">
+        <header className="text-center mb-8">
+          <h1 className="text-3xl sm:text-4xl font-bold text-slate-900">
+            Strategic Content Planner
           </h1>
-        </div>
-        <p className="text-lg md:text-xl text-muted-foreground max-w-2xl mx-auto">
-          Define your strategy, and let our AI craft a tailored 7-day content
-          plan to engage your audience.
-        </p>
-      </header>
+          <p className="text-slate-600 mt-2 text-md sm:text-lg">
+            Define your strategy, build your framework, and generate an
+            interactive AI-powered content plan.
+          </p>
+        </header>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 lg:gap-12">
-        <aside className="space-y-8 mb-12 lg:mb-0">
-          <Card className="shadow-lg">
-            <CardHeader>
-              <CardTitle className="font-headline text-2xl flex items-center gap-2">
-                1. Define Your Strategy
-              </CardTitle>
-              <CardDescription>
-                Set the theme and keywords for the week.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="weeklyTheme">Weekly Theme / Goal</Label>
-                <Input
+        <div className="bg-white p-6 sm:p-8 rounded-2xl shadow-lg border border-slate-200 space-y-8">
+          {/* Step 1: Strategy */}
+          <div>
+            <h2 className="text-xl font-semibold mb-2 text-slate-800">
+              Step 1: Define Your Weekly Strategy
+            </h2>
+            <div className="space-y-4">
+              <div>
+                <label
+                  htmlFor="weeklyTheme"
+                  className="block text-sm font-medium text-slate-700 mb-1.5"
+                >
+                  Weekly Theme or Goal
+                </label>
+                <input
+                  type="text"
                   id="weeklyTheme"
-                  name="weeklyTheme"
-                  placeholder="e.g., 'Launch of our new eco-friendly product line'"
                   value={strategy.weeklyTheme}
-                  onChange={handleStrategyChange}
+                  onChange={(e) =>
+                    setStrategy({ ...strategy, weeklyTheme: e.target.value })
+                  }
+                  placeholder='e.g., "Launch new summer collection"'
+                  className="w-full p-3 bg-slate-100 border border-slate-200 rounded-lg shadow-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition"
                 />
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="keyTalkingPoints">
+              <div>
+                <label
+                  htmlFor="keyTalkingPoints"
+                  className="block text-sm font-medium text-slate-700 mb-1.5"
+                >
                   Key Talking Points / Keywords
-                </Label>
-                <Textarea
+                </label>
+                <textarea
                   id="keyTalkingPoints"
-                  name="keyTalkingPoints"
-                  placeholder="e.g., 'sustainability, recycled materials, minimalist design, conscious consumerism'"
-                  className="min-h-[100px]"
                   value={strategy.keyTalkingPoints}
-                  onChange={handleStrategyChange}
+                  onChange={(e) =>
+                    setStrategy({
+                      ...strategy,
+                      keyTalkingPoints: e.target.value,
+                    })
+                  }
+                  rows={3}
+                  placeholder='e.g., "Focus on eco-friendly materials, mention free shipping, link to our blog post"'
+                  className="w-full p-3 bg-slate-100 border border-slate-200 rounded-lg shadow-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition"
                 />
               </div>
-            </CardContent>
-          </Card>
-
-          <Card className="shadow-lg">
-            <CardHeader>
-              <CardTitle className="font-headline text-2xl">
-                2. Set Your Daily Framework
-              </CardTitle>
-              <CardDescription>
-                Choose the type of content for each day.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              {isDataLoading ? (
-                Array.from({ length: 7 }).map((_, i) => (
-                  <div key={i} className="flex items-center gap-4">
-                    <Skeleton className="h-8 w-24" />
-                    <Skeleton className="h-10 flex-1" />
-                    <Skeleton className="h-10 flex-1" />
-                  </div>
-                ))
-              ) : (
-                DAYS_OF_WEEK.map((day) => (
-                  <div
-                    key={day}
-                    className="grid grid-cols-3 items-center gap-2 md:gap-4"
-                  >
-                    <Label className="font-semibold">{day}</Label>
-                    <Select
-                      value={framework[day].postType}
-                      onValueChange={(value: PostType) =>
-                        handleFrameworkChange(day, "postType", value)
-                      }
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Post Type" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {POST_TYPES.map((type) => (
-                          <SelectItem key={type} value={type}>
-                            {type}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    <Select
-                      value={framework[day].subType}
-                      onValueChange={(value: SubType) =>
-                        handleFrameworkChange(day, "subType", value)
-                      }
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Sub-Type" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {SUB_TYPES.map((type) => (
-                          <SelectItem key={type} value={type}>
-                            {type}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                ))
-              )}
-            </CardContent>
-          </Card>
-
-          <Button
-            size="lg"
-            className="w-full font-bold text-lg bg-accent hover:bg-accent/90"
-            onClick={handleGeneratePlan}
-            disabled={isGenerating}
-          >
-            {isGenerating ? (
-              <Loader2 className="mr-2 h-5 w-5 animate-spin" />
-            ) : (
-              <Sparkles className="mr-2 h-5 w-5" />
-            )}
-            Generate Content Plan
-          </Button>
-        </aside>
-
-        <section>
-          <div className="sticky top-8">
-            <Card className="shadow-lg min-h-[500px]">
-              <CardHeader className="flex flex-row items-center justify-between">
-                <div>
-                  <CardTitle className="font-headline text-2xl">
-                    3. Your 7-Day Content Plan
-                  </CardTitle>
-                  <CardDescription>
-                    AI-generated content based on your strategy.
-                  </CardDescription>
-                </div>
-                {plan && (
-                  <Button variant="outline" size="sm" onClick={handleCopyPlan}>
-                    <Copy className="mr-2 h-4 w-4" />
-                    Copy Plan
-                  </Button>
-                )}
-              </CardHeader>
-              <CardContent>
-                {isGenerating || (isDataLoading && !plan) ? (
-                  <div className="space-y-4">
-                    {Array.from({ length: 7 }).map((_, i) => (
-                      <div key={i} className="space-y-2 rounded-lg border p-4">
-                        <div className="flex justify-between items-center">
-                          <Skeleton className="h-5 w-1/4" />
-                          <Skeleton className="h-5 w-1/3" />
-                        </div>
-                        <Skeleton className="h-4 w-full" />
-                        <Skeleton className="h-4 w-5/6" />
-                      </div>
-                    ))}
-                  </div>
-                ) : plan ? (
-                  <div className="space-y-4">
-                    {DAYS_OF_WEEK.map((day) => {
-                      const Icon = ICONS[framework[day].postType];
-                      const isRegen = regeneratingDay === day;
-                      return (
-                        <div
-                          key={day}
-                          className="space-y-3 rounded-lg border p-4 transition-all"
-                        >
-                          <div className="flex justify-between items-center">
-                            <h3 className="font-bold text-md font-headline">
-                              {day}
-                            </h3>
-                            <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                              <Icon className="h-4 w-4" />
-                              <span>
-                                {framework[day].postType}:{" "}
-                                {framework[day].subType}
-                              </span>
-                            </div>
-                          </div>
-                          <p className="text-foreground/90 whitespace-pre-wrap">
-                            {plan[day].contentIdea}
-                          </p>
-                          <div className="flex justify-end">
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => handleRegenerateDay(day)}
-                              disabled={isRegen}
-                            >
-                              {isRegen ? (
-                                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                              ) : (
-                                <RefreshCw className="mr-2 h-4 w-4" />
-                              )}
-                              Regenerate
-                            </Button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <div className="flex flex-col items-center justify-center text-center h-[400px]">
-                    <Sparkles className="h-16 w-16 text-muted-foreground/30 mb-4" />
-                    <h3 className="font-headline text-xl font-semibold">
-                      Your plan awaits
-                    </h3>
-                    <p className="text-muted-foreground">
-                      Fill in your strategy and click
-                      <br /> "Generate Content Plan" to start.
-                    </p>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
+            </div>
           </div>
-        </section>
+
+          {/* Step 2: Framework */}
+          <div>
+            <h2 className="text-xl font-semibold mb-2 text-slate-800">
+              Step 2: Design Your Daily Content
+            </h2>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-5">
+              {isDataLoading
+                ? Array.from({ length: 7 }).map((_, i) => (
+                    <div key={i} className="space-y-2">
+                      <div className="h-5 w-24 bg-slate-200 rounded animate-pulse" />
+                      <div className="h-12 w-full bg-slate-100 rounded-lg animate-pulse" />
+                    </div>
+                  ))
+                : DAYS_OF_WEEK.map((day) => {
+                    const selectedType = POST_TYPES.find(
+                      (p) => p.id === framework[day].type
+                    );
+                    return (
+                      <div key={day} className="space-y-2">
+                        <label className="block text-sm font-medium text-slate-700">
+                          {day}
+                        </label>
+                        <select
+                          id={day}
+                          value={framework[day].type}
+                          onChange={(e) =>
+                            handleSelectionChange(day, "type", e.target.value)
+                          }
+                          className="w-full p-3 bg-slate-100 border border-slate-200 rounded-lg shadow-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition"
+                        >
+                          {POST_TYPES.map((pt) => (
+                            <option
+                              key={pt.id}
+                              value={pt.id}
+                              disabled={pt.id === "none"}
+                            >
+                              {pt.name}
+                            </option>
+                          ))}
+                        </select>
+                        {selectedType?.subTypes && (
+                          <select
+                            id={`${day}-subtype`}
+                            value={framework[day].subType}
+                            onChange={(e) =>
+                              handleSelectionChange(
+                                day,
+                                "subType",
+                                e.target.value
+                              )
+                            }
+                            className="w-full p-3 bg-slate-100 border border-slate-200 rounded-lg shadow-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition"
+                          >
+                            <option value="none">
+                              Select a specific angle...
+                            </option>
+                            {selectedType.subTypes.map((st) => (
+                              <option key={st.id} value={st.id}>
+                                {st.name}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                      </div>
+                    );
+                  })}
+            </div>
+          </div>
+
+          {/* Action Button */}
+          <div className="pt-4 text-center">
+            <button
+              onClick={handleGeneratePlan}
+              disabled={!isFrameworkComplete() || isGenerating}
+              className="w-full sm:w-auto bg-indigo-600 text-white font-bold py-3 px-8 rounded-lg shadow-md hover:bg-indigo-700 disabled:bg-slate-400 disabled:cursor-not-allowed transition-all transform hover:scale-105 disabled:scale-100"
+            >
+              {isGenerating ? "Generating Full Plan..." : "Generate AI Plan"}
+            </button>
+            {error && (
+              <p className="text-red-500 mt-4 text-sm">{error}</p>
+            )}
+          </div>
+        </div>
+
+        {/* Generated Plan Display */}
+        {(isGenerating || (plan && plan.length > 0)) && (
+          <div className="mt-8 bg-white p-6 sm:p-8 rounded-2xl shadow-lg border border-slate-200">
+            <div className="flex justify-between items-center mb-4">
+              <div>
+                <h2 className="text-xl font-semibold text-slate-800">
+                  Step 3: Use Your Generated Plan
+                </h2>
+                <p className="text-slate-500 mt-1">
+                  Copy the full plan or regenerate ideas for specific days.
+                </p>
+              </div>
+              {plan && (
+                <button
+                  onClick={handleCopyToClipboard}
+                  className="bg-slate-700 text-white p-2 rounded-lg hover:bg-slate-900 transition-colors flex items-center gap-2 text-sm"
+                >
+                  {isCopied ? <CheckIcon /> : <CopyIcon />}
+                  <span>{isCopied ? "Copied!" : "Copy Full Plan"}</span>
+                </button>
+              )}
+            </div>
+
+            {isGenerating ? (
+              <div className="w-full bg-slate-100 rounded-lg p-6 min-h-[200px] flex items-center justify-center">
+                <div className="flex flex-col items-center gap-4">
+                  <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-600"></div>
+                  <p className="text-slate-600">
+                    The AI is crafting your strategic plan...
+                  </p>
+                </div>
+              </div>
+            ) : (
+              plan && (
+                <div className="space-y-4">
+                  {plan.map((p, index) => (
+                    <div
+                      key={p.day}
+                      className="bg-slate-50 border border-slate-200 p-4 rounded-lg"
+                    >
+                      <div className="flex justify-between items-start">
+                        <h3 className="font-bold text-slate-800">{p.day}</h3>
+                        <button
+                          onClick={() => handleRegenerateDay(p.day, index)}
+                          disabled={!!regeneratingDay}
+                          className="flex items-center gap-1.5 text-xs text-slate-600 hover:text-indigo-600 disabled:text-slate-400 disabled:cursor-wait transition-colors"
+                        >
+                          <RegenerateIcon />
+                          {regeneratingDay === p.day
+                            ? "Regenerating..."
+                            : "Regenerate"}
+                        </button>
+                      </div>
+                      {regeneratingDay === p.day ? (
+                        <div className="text-sm text-slate-500 mt-2">
+                          Getting a fresh idea...
+                        </div>
+                      ) : (
+                        <p className="text-sm text-slate-700 mt-2 whitespace-pre-wrap">
+                          {p.prompt}
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )
+            )}
+          </div>
+        )}
       </div>
-    </main>
+    </div>
   );
 }

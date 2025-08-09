@@ -1,65 +1,111 @@
 'use server';
 /**
- * @fileOverview This file defines a Genkit flow for generating a 7-day content plan based on a weekly strategy and daily framework.
- *
- * - generateWeeklyContentPlan - An async function that calls the generateWeeklyContentPlanFlow with the input and returns the output.
- * - GenerateWeeklyContentPlanInput - The input type for the generateWeeklyContentPlan function.
- * - GenerateWeeklyContentPlanOutput - The return type for the generateWeeklyContentPlan function.
+ * @fileOverview This file defines a Genkit flow for generating a 7-day content plan.
  */
+import { ai } from '@/ai/genkit';
+import { z } from 'genkit';
+import { POST_TYPES, type DayOfWeek, type Framework, type PostType as PType, type SubType } from '@/lib/types';
 
-import {ai} from '@/ai/genkit';
-import {z} from 'genkit';
+
+const DailyPlanSchema = z.object({
+  day: z.string().describe("The day of the week, e.g., 'Monday'"),
+  prompt: z.string().describe("The detailed, specific, and creative post idea for the content writer AI."),
+});
 
 // Define the input schema
 const GenerateWeeklyContentPlanInputSchema = z.object({
   weeklyTheme: z.string().describe('The overarching theme or goal for the week.'),
   keyTalkingPoints: z.string().describe('Key talking points or keywords to be included in the content.'),
   dailyFramework: z.record(z.string(), z.object({
-    postType: z.string().describe('The type of content for the day (e.g., blog post, social media update).'),
-    subType: z.string().describe('The specific subtype of content (e.g., tutorial, announcement).'),
+    type: z.string(),
+    subType: z.string(),
   })).describe('A framework defining the content type and subtype for each day of the week.'),
 });
 export type GenerateWeeklyContentPlanInput = z.infer<typeof GenerateWeeklyContentPlanInputSchema>;
 
 // Define the output schema
-const GenerateWeeklyContentPlanOutputSchema = z.record(z.string(), z.object({
-  contentIdea: z.string().describe('The generated content idea for the day.'),
-})).describe('A 7-day content plan with content ideas for each day.');
+const GenerateWeeklyContentPlanOutputSchema = z.array(DailyPlanSchema);
 export type GenerateWeeklyContentPlanOutput = z.infer<typeof GenerateWeeklyContentPlanOutputSchema>;
+
+
+function getFrameworkDetails(framework: Framework) {
+    return Object.entries(framework).map(([day, selection]) => {
+        const postType = POST_TYPES.find(p => p.id === selection.type);
+        let detail = `- ${day}: ${postType?.name || 'Not Selected'}`;
+        if (selection.subType && selection.subType !== 'none' && postType?.subTypes) {
+            const subType = postType.subTypes.find(st => st.id === selection.subType);
+            if (subType) {
+                detail += ` (${subType.name})`;
+            }
+        }
+        return detail;
+    }).join('\n');
+}
+
 
 // Exported wrapper function
 export async function generateWeeklyContentPlan(input: GenerateWeeklyContentPlanInput): Promise<GenerateWeeklyContentPlanOutput> {
-  return generateWeeklyContentPlanFlow(input);
+  const { output } = await generateWeeklyContentPlanFlow(input);
+  try {
+    // The model sometimes returns a markdown block with JSON.
+    const cleanedJson = output!.replace(/```json|```/g, '').trim();
+    return JSON.parse(cleanedJson);
+  } catch (e) {
+    console.error("Failed to parse AI response:", e);
+    throw new Error("The AI returned an invalid response. Please try again.");
+  }
 }
 
-// Define the prompt
 const generateWeeklyContentPlanPrompt = ai.definePrompt({
   name: 'generateWeeklyContentPlanPrompt',
-  input: {schema: GenerateWeeklyContentPlanInputSchema},
-  output: {schema: GenerateWeeklyContentPlanOutputSchema},
-  prompt: `You are an expert content creator. Based on the weekly theme, key talking points, and daily content framework, generate a 7-day content plan with unique content ideas for each day.
+  input: { schema: GenerateWeeklyContentPlanInputSchema },
+  output: { schema: z.string() }, // Output raw string for manual parsing
+  prompt: `You are an expert marketing strategist AI. Your task is to generate creative and actionable social media post ideas.
+The user's AI content writer already knows their brand voice, tone, and business details, so DO NOT mention those.
+Focus exclusively on the *content* of the posts.
 
-Weekly Theme: {{{weeklyTheme}}}
-Key Talking Points: {{{keyTalkingPoints}}}
+**Overall Weekly Strategy:**
+- **Main Goal/Theme:** {{{weeklyTheme}}}
+- **Key Talking Points to Include:** {{{keyTalkingPoints}}}
 
-Daily Content Framework:
-{{#each dailyFramework}}
-  {{@key}}: Post Type - {{this.postType}}, Subtype - {{this.subType}}
-{{/each}}
+**User's 7-Day Marketing Framework:**
+{{{html}}}
 
-7-Day Content Plan:
-`,
+**YOUR TASK:**
+Based on the strategy and framework above, generate a 7-day content plan.
+For each day, provide a detailed, specific, and creative prompt for the content writer AI.
+
+**Output Format Requirement:**
+You MUST respond with a valid JSON array of objects. Each object in the array must represent a day and have two keys: "day" (string, e.g., "Monday") and "prompt" (string, the detailed post idea).
+
+Example JSON output format:
+[
+  {
+    "day": "Monday",
+    "prompt": "Create a 'This or That' Instagram story poll related to our industry. The options should be fun and subtly connected to our product's main benefit."
+  },
+  {
+    "day": "Tuesday",
+    "prompt": "Write a short, impactful post sharing one of our core company values. Start with a relatable anecdote and connect it back to why we do what we do."
+  }
+]
+`
 });
+
 
 // Define the flow
 const generateWeeklyContentPlanFlow = ai.defineFlow(
   {
     name: 'generateWeeklyContentPlanFlow',
     inputSchema: GenerateWeeklyContentPlanInputSchema,
-    outputSchema: GenerateWeeklyContentPlanOutputSchema,
+    outputSchema: z.string(),
   },
-  async input => {
-    const {output} = await generateWeeklyContentPlanPrompt(input);
-    return output!;
+  async (input) => {
+    const frameworkDetails = getFrameworkDetails(input.dailyFramework as Framework);
+    const { output } = await generateWeeklyContentPlanPrompt({
+        ...input,
+        html: frameworkDetails,
+    });
+    return { output: output! };
   }
 );
