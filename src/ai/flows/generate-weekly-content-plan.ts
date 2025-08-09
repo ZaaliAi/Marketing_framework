@@ -46,9 +46,12 @@ function getFrameworkDetails(framework: Framework) {
 // Exported wrapper function
 export async function generateWeeklyContentPlan(input: GenerateWeeklyContentPlanInput): Promise<GenerateWeeklyContentPlanOutput> {
   const { output } = await generateWeeklyContentPlanFlow(input);
+  if (!output) {
+    throw new Error("The AI returned an empty response. This might be due to a content safety filter or an issue with the prompt. Please try modifying your input.");
+  }
   try {
     // The model sometimes returns a markdown block with JSON.
-    const cleanedJson = output!.replace(/```json|```/g, '').trim();
+    const cleanedJson = output.replace(/```json|```/g, '').trim();
     return JSON.parse(cleanedJson);
   } catch (e) {
     console.error("Failed to parse AI response:", e);
@@ -98,7 +101,7 @@ const generateWeeklyContentPlanFlow = ai.defineFlow(
   {
     name: 'generateWeeklyContentPlanFlow',
     inputSchema: GenerateWeeklyContentPlanInputSchema,
-    outputSchema: z.string(),
+    outputSchema: z.string().nullable(),
   },
   async (input) => {
     const frameworkDetails = getFrameworkDetails(input.dailyFramework as Framework);
@@ -106,6 +109,6 @@ const generateWeeklyContentPlanFlow = ai.defineFlow(
         ...input,
         html: frameworkDetails,
     });
-    return { output: output! };
+    return { output: output };
   }
 );
