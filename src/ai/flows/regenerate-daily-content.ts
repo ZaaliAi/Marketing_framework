@@ -1,10 +1,11 @@
+
 'use server';
 /**
  * @fileOverview Regenerates content for a single day based on the current plan.
  */
 import { ai } from '@/ai/genkit';
 import { z } from 'genkit';
-import { POST_TYPES, type DayOfWeek, type Framework, type DailyPlan } from '@/lib/types';
+import { POST_TYPES, type Framework, type DailyPlan } from '@/lib/types';
 
 
 const RegenerateDailyContentInputSchema = z.object({
@@ -41,12 +42,14 @@ function getFrameworkDetails(framework: Framework) {
 }
 
 export async function regenerateDailyContent(input: RegenerateDailyContentInput): Promise<RegenerateDailyContentOutput> {
-  const { output } = await regenerateDailyContentFlow(input);
-  return output!;
+  const result = await regenerateDailyContentFlow(input);
+  if (!result) {
+    throw new Error("The AI returned an empty response. This could be due to a content safety filter. Please try again with a different input.");
+  }
+  return result;
 }
 
-
-const prompt = ai.definePrompt({
+const regenerateDailyContentPrompt = ai.definePrompt({
   name: 'regenerateDailyContentPrompt',
   input: { schema: z.object({
     basePrompt: z.string(),
@@ -65,12 +68,11 @@ Provide ONLY the new post idea for {{{dayToRegenerate}}} as a single string.
 `
 });
 
-
 const regenerateDailyContentFlow = ai.defineFlow(
   {
     name: 'regenerateDailyContentFlow',
     inputSchema: RegenerateDailyContentInputSchema,
-    outputSchema: z.string(),
+    outputSchema: z.string().nullable(),
   },
   async ({ weeklyTheme, keyTalkingPoints, dailyFramework, dayToRegenerate, currentPlan }) => {
     
@@ -93,11 +95,11 @@ ${frameworkDetails}
         .map(p => `_On ${p.day}, the plan is:_ ${p.prompt}`)
         .join('\n');
 
-    const { output } = await prompt({
+    const { output } = await regenerateDailyContentPrompt({
         basePrompt,
         dayToRegenerate,
         otherDaysPlan,
     });
-    return { output: output! };
+    return output;
   }
 );

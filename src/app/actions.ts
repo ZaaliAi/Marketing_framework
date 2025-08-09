@@ -1,14 +1,12 @@
 
 "use server";
 
-import { generateWeeklyContentPlan } from "@/ai/flows/generate-weekly-content-plan";
-import { regenerateDailyContent } from "@/ai/flows/regenerate-daily-content";
-import type { GenerateWeeklyContentPlanInput } from "@/ai/flows/generate-weekly-content-plan";
-import type { RegenerateDailyContentInput } from "@/ai/flows/regenerate-daily-content";
+import { generateWeeklyContentPlan, GenerateWeeklyContentPlanInput, GenerateWeeklyContentPlanOutput } from "@/ai/flows/generate-weekly-content-plan";
+import { regenerateDailyContent, RegenerateDailyContentInput, RegenerateDailyContentOutput } from "@/ai/flows/regenerate-daily-content";
 
 export async function generatePlanAction(
   input: GenerateWeeklyContentPlanInput
-) {
+): Promise<{ success: true, data: GenerateWeeklyContentPlanOutput } | { success: false, error: string }> {
   try {
     const result = await generateWeeklyContentPlan(input);
     return { success: true, data: result };
@@ -20,7 +18,7 @@ export async function generatePlanAction(
   }
 }
 
-export async function regenerateDayAction(input: RegenerateDailyContentInput) {
+export async function regenerateDayAction(input: RegenerateDailyContentInput): Promise<{ success: true, data: RegenerateDailyContentOutput } | { success: false, error: string }> {
   try {
     const result = await regenerateDailyContent(input);
     return { success: true, data: result };
@@ -34,5 +32,3 @@ export async function regenerateDayAction(input: RegenerateDailyContentInput) {
     };
   }
 }
-
-    

@@ -1,10 +1,11 @@
+
 'use server';
 /**
  * @fileOverview This file defines a Genkit flow for generating a 7-day content plan.
  */
 import { ai } from '@/ai/genkit';
 import { z } from 'genkit';
-import { POST_TYPES, type DayOfWeek, type Framework, type PostType as PType, type SubType } from '@/lib/types';
+import { POST_TYPES, type Framework, type DailyPlan } from '@/lib/types';
 
 
 const DailyPlanSchema = z.object({
@@ -42,26 +43,27 @@ function getFrameworkDetails(framework: Framework) {
     }).join('\n');
 }
 
-
 // Exported wrapper function
 export async function generateWeeklyContentPlan(input: GenerateWeeklyContentPlanInput): Promise<GenerateWeeklyContentPlanOutput> {
   const result = await generateWeeklyContentPlanFlow(input);
+  
   if (!result) {
     throw new Error("The AI returned an empty response. This might be due to a content safety filter or an issue with the prompt. Please try modifying your input.");
   }
+
   try {
     // The model sometimes returns a markdown block with JSON.
     const cleanedJson = result.replace(/```json|```/g, '').trim();
     return JSON.parse(cleanedJson);
   } catch (e) {
-    console.error("Failed to parse AI response:", e);
-    throw new Error("The AI returned an invalid response. Please try again.");
+    console.error("Failed to parse AI response:", e, "Raw response was:", result);
+    throw new Error("The AI returned an invalid JSON response. Please try again.");
   }
 }
 
 const generateWeeklyContentPlanPrompt = ai.definePrompt({
   name: 'generateWeeklyContentPlanPrompt',
-  input: { schema: GenerateWeeklyContentPlanInputSchema },
+  input: { schema: z.object({ ...GenerateWeeklyContentPlanInputSchema.shape, frameworkDetails: z.string() }) },
   output: { schema: z.string() }, // Output raw string for manual parsing
   prompt: `You are an expert marketing strategist AI. Your task is to generate creative and actionable social media post ideas.
 The user's AI content writer already knows their brand voice, tone, and business details, so DO NOT mention those.
@@ -72,7 +74,7 @@ Focus exclusively on the *content* of the posts.
 - **Key Talking Points to Include:** {{{keyTalkingPoints}}}
 
 **User's 7-Day Marketing Framework:**
-{{{html}}}
+{{{frameworkDetails}}}
 
 **YOUR TASK:**
 Based on the strategy and framework above, generate a 7-day content plan.
@@ -95,7 +97,6 @@ Example JSON output format:
 `
 });
 
-
 // Define the flow
 const generateWeeklyContentPlanFlow = ai.defineFlow(
   {
@@ -107,7 +108,7 @@ const generateWeeklyContentPlanFlow = ai.defineFlow(
     const frameworkDetails = getFrameworkDetails(input.dailyFramework as Framework);
     const { output } = await generateWeeklyContentPlanPrompt({
         ...input,
-        html: frameworkDetails,
+        frameworkDetails,
     });
     return output;
   }

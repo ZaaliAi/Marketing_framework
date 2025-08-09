@@ -1,3 +1,4 @@
+
 export interface SubType {
   id: string;
   name: string;
@@ -58,5 +59,3 @@ export interface DailyPlan {
 }
 
 export type ContentPlan = DailyPlan[];
-
-    
